@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Ledger.EventConsumer/Ledger.EventConsumer.csproj" />
+  <Project Path="Ledger/Ledger.csproj" />
+  <Project Path="Tests/Tests.csproj" Id="23ac0628-21b2-47a7-b29d-0e74581d01c1" />
+</Solution>

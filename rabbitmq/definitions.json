@@ -1,0 +1,15 @@
+{
+  "policies": [
+    {
+      "vhost": "/",
+      "name": "ledger-events-retry",
+      "pattern": "^ledger\\.events$",
+      "apply-to": "queues",
+      "definition": {
+        "dead-letter-exchange": "",
+        "dead-letter-routing-key": "ledger.events.retry"
+      },
+      "priority": 10
+    }
+  ]
+}
