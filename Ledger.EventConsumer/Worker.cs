@@ -75,33 +75,9 @@ public class Worker(
 
                 await using var scope = scopeFactory.CreateAsyncScope();
 
-                var dbContext = scope.ServiceProvider.GetRequiredService<LedgerEventConsumingDbContext>();
+                var processor = scope.ServiceProvider.GetRequiredService<TransactionEventProcessor>();
 
-                var alreadyProcessed = await dbContext.ProcessedTransactionEvents
-                .AnyAsync(e => e.MessageId == messageId, stoppingToken);
-
-                if (!alreadyProcessed)
-                {
-                    dbContext.ProcessedTransactionEvents.Add(new ProcessedTransactionEvent
-                    {
-                        MessageId = messageId,
-                        TransactionId = payload.TransactionId,
-                        AccountId = payload.AccountId,
-                        Amount = payload.Amount,
-                        OccurredAt = payload.OccurredAt,
-                        Reason = payload.Reason
-                    });
-
-                    try
-                    {
-                        await dbContext.SaveChangesAsync(stoppingToken);
-                    }
-                    catch (DbUpdateException ex) when (ex.InnerException is PostgresException pgEx && pgEx.SqlState == PostgresErrorCodes.UniqueViolation)
-                    {
-                        logger.LogInformation("Message {MessageId} was already saved by another delivery", messageId);
-                    }
-                }
-
+                await processor.ProcessAsync(messageId, payload, stoppingToken);
 
                 logger.LogInformation(
                     "Received {EventType} message {MessageId}: transaction {TransactionId}, account {AccountId}, amount {Amount}, reason {Reason}",

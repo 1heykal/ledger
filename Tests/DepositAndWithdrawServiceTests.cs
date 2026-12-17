@@ -10,18 +10,20 @@ using Xunit.Abstractions;
 
 namespace Tests
 {
-    public class DepositAndWithdrawServiceTests : IClassFixture<WebApplicationFactory<Program>>
+    [Collection(Options.PostgresCollection)]
+    public class DepositAndWithdrawServiceTests : IDisposable
     {
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ITestOutputHelper _output;
-
+        private readonly LedgerTestFactory _factory;
         private const int RequestsCount = 10;
         private const int DeductionAmount = 1;
         private const int DepositAmount = 10;
 
-        public DepositAndWithdrawServiceTests(WebApplicationFactory<Program> factory, ITestOutputHelper output)
+        public DepositAndWithdrawServiceTests(PostgresFixture fixture, ITestOutputHelper output)
         {
-            _scopeFactory = factory.Services.GetRequiredService<IServiceScopeFactory>();
+            _factory = new LedgerTestFactory(fixture.ApiConnectionString);
+            _scopeFactory = _factory.Services.GetRequiredService<IServiceScopeFactory>();
             _output = output;
         }
 
@@ -29,7 +31,7 @@ namespace Tests
         [Fact]
         public async Task DepositAndWithdraw_ManyConcurrentRequestsWithDiffIdempotencyKey_AddsAndDeductsSpecificAmountFromBalance()
         {
-            var accountId = new Guid("7274de53-76b4-41e7-9c1b-e57a67a7590c");
+            var accountId = await TestAccountFactory.CreateAccountAsync(_scopeFactory);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
 
@@ -112,7 +114,6 @@ namespace Tests
 
             var logger = scope.ServiceProvider.GetRequiredService<ILogger<PessimisticWithdrawService>>();
 
-
             var service = new PessimisticWithdrawService(db, logger);
 
             return await service.WithdrawAsync(new Ledger.Features.TransactionRequest
@@ -123,5 +124,7 @@ namespace Tests
 
             });
         }
+
+        public void Dispose() => _factory.Dispose();
     }
 }

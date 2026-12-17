@@ -27,7 +27,7 @@ builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("Ra
 
 
 builder.Services.AddSingleton<IMessagePublisher, RabbitMqMessagePublisher>();
-builder.Services.AddScoped<IDepositService, OptimisticDepositService>();
+builder.Services.AddScoped<IDepositService, PessimisticDepositService>();
 builder.Services.AddScoped<IWithdrawService, PessimisticWithdrawService>();
 
 

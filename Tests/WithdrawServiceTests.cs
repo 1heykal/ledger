@@ -9,17 +9,20 @@ using Xunit.Abstractions;
 
 namespace Tests
 {
-    public class WithdrawServiceTests : IClassFixture<WebApplicationFactory<Program>>
+    [Collection(Options.PostgresCollection)]
+    public class WithdrawServiceTests : IDisposable
     {
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ITestOutputHelper _output;
+        private readonly LedgerTestFactory _factory;
 
         private const int RequestsCount = 10;
         private const int DeductionAmount = 1;
 
-        public WithdrawServiceTests(WebApplicationFactory<Program> factory, ITestOutputHelper output)
+        public WithdrawServiceTests(PostgresFixture fixture, ITestOutputHelper output)
         {
-            _scopeFactory = factory.Services.GetRequiredService<IServiceScopeFactory>();
+            _factory = new LedgerTestFactory(fixture.ApiConnectionString);
+            _scopeFactory = _factory.Services.GetRequiredService<IServiceScopeFactory>();
             _output = output;
         }
 
@@ -27,7 +30,7 @@ namespace Tests
         public async Task Withdraw_ManyConcurrentRequestsWithSameIdempotencyKey_PresistOnlyOne()
         {
             var idempotencyKey = Guid.NewGuid();
-            var accountId = new Guid("7274de53-76b4-41e7-9c1b-e57a67a7590c");
+            var accountId = await TestAccountFactory.CreateAccountAsync(_scopeFactory);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
 
@@ -57,7 +60,7 @@ namespace Tests
         [Fact]
         public async Task Withdraw_ManyConcurrentRequestsWithDiffIdempotencyKey_Deducts50FromBalance()
         {
-            var accountId = new Guid("7274de53-76b4-41e7-9c1b-e57a67a7590c");
+            var accountId = await TestAccountFactory.CreateAccountAsync(_scopeFactory);
 
 
             await using var scope = _scopeFactory.CreateAsyncScope();
@@ -118,6 +121,11 @@ namespace Tests
                 IdempotencyKey = idempotencyKey,
 
             });
+        }
+
+        public void Dispose()
+        {
+            _factory.Dispose();
         }
     }
 }

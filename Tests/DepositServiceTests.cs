@@ -1,4 +1,5 @@
 ﻿using Ledger.Data;
+using Ledger.Domain;
 using Ledger.Features.Deposit;
 using Ledger.Features.Withdraw;
 using Microsoft.AspNetCore.Builder;
@@ -6,21 +7,25 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using System.Transactions;
 using Xunit.Abstractions;
 
 namespace Tests
 {
-    public class DepositServiceTests : IClassFixture<WebApplicationFactory<Program>>
+    [Collection(Options.PostgresCollection)]
+    public class DepositServiceTests : IDisposable
     {
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ITestOutputHelper _output;
 
         private const int RequestsCount = 10;
-        private const int DeductionAmount = 1;
+        private const int DepositAmount = 10;
 
-        public DepositServiceTests(WebApplicationFactory<Program> factory, ITestOutputHelper output)
+        private readonly LedgerTestFactory _factory;
+        public DepositServiceTests(PostgresFixture fixture, ITestOutputHelper output)
         {
-            _scopeFactory = factory.Services.GetRequiredService<IServiceScopeFactory>();
+            _factory = new LedgerTestFactory(fixture.ApiConnectionString);
+            _scopeFactory = _factory.Services.GetRequiredService<IServiceScopeFactory>();
             _output = output;
         }
 
@@ -28,10 +33,9 @@ namespace Tests
         public async Task Deposit_ManyConcurrentRequestsWithSameIdempotencyKey_PresistOnlyOne()
         {
             var idempotencyKey = Guid.NewGuid();
-            var accountId = new Guid("7274de53-76b4-41e7-9c1b-e57a67a7590c");
+            var accountId = await TestAccountFactory.CreateAccountAsync(_scopeFactory);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
-
 
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
@@ -44,7 +48,7 @@ namespace Tests
             await Task.WhenAll(tasks);
 
             var transactionsCount = await db.AccountTransactions.CountAsync(t => t.IdempotencyKey.Equals(idempotencyKey));
-            var outboxMessageCount = await db.OutboxMessages.CountAsync(t => t.AccountTransaction.IdempotencyKey.Equals(idempotencyKey));
+            var outboxMessageCount = await db.OutboxMessages.CountAsync(m => m.AccountTransaction.IdempotencyKey.Equals(idempotencyKey));
 
             var balance = await db.Accounts.Where(a => a.Id.Equals(accountId)).Select(a => a.Balance).FirstOrDefaultAsync();
 
@@ -58,7 +62,7 @@ namespace Tests
         [Fact]
         public async Task Deposit_ManyConcurrentRequestsWithDiffIdempotencyKey_AddsSpecificAmountToBalance()
         {
-            var accountId = new Guid("7274de53-76b4-41e7-9c1b-e57a67a7590c");
+            var accountId = await TestAccountFactory.CreateAccountAsync(_scopeFactory);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
 
@@ -67,7 +71,7 @@ namespace Tests
             var oldBalance = await db.Accounts.Where(a => a.Id.Equals(accountId)).Select(a => a.Balance).FirstOrDefaultAsync();
 
             var tasks = Enumerable.Range(0, RequestsCount)
-                .Select(_ => SendOneAsync(accountId, Guid.NewGuid(), 1));
+                .Select(_ => SendOneAsync(accountId, Guid.NewGuid(), DepositAmount));
 
             var results = await Task.WhenAll(tasks);
 
@@ -93,7 +97,7 @@ namespace Tests
                 failedCount == 0 &&
                 insufficientFundsCount == 0 &&
                 errorCount == 0 &&
-                balance == oldBalance + RequestsCount * DeductionAmount,
+                balance == oldBalance + RequestsCount * DepositAmount,
                 details);
 
         }
@@ -117,6 +121,71 @@ namespace Tests
                 IdempotencyKey = idempotencyKey,
 
             });
+        }
+
+        [Fact]
+        public async Task Deposit_PostgresSqlExceptionWhenSavingOutboxMessage_RollsBackTransaction()
+        {
+            var idemptencyKey = Guid.NewGuid();
+            var accountId = await TestAccountFactory.CreateAccountAsync(_scopeFactory);
+
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+            var oldBalance = await db.Accounts.Where(a => a.Id.Equals(accountId)).Select(a => a.Balance).FirstOrDefaultAsync();
+
+            DepositResult result;
+
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync("""
+                create or replace function test_reject_outbox_insert()
+                returns trigger
+                language plpgsql
+                as $$
+                begin
+                    raise exception 'Forced outbox insert failure for integration test';
+                end;
+                $$;
+                """);
+
+                await db.Database.ExecuteSqlRawAsync("""
+                create trigger test_reject_outbox_insert
+                before insert on "OutboxMessages"
+                for each row
+                execute function test_reject_outbox_insert();
+                """);
+
+
+                result = await SendOneAsync(accountId, idemptencyKey, 100);
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlRawAsync(""""
+                    drop trigger if exists test_reject_outbox_insert
+                    on "OutboxMessages";
+                    """");
+
+                await db.Database.ExecuteSqlRawAsync("""
+                    drop function if exists test_reject_outbox_insert();
+                    """);
+            }
+
+            await using var newScope = _scopeFactory.CreateAsyncScope();
+            var newDb = newScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+            var newBalnace = await newDb.Accounts.Where(a => a.Id.Equals(accountId)).Select(a => a.Balance).FirstOrDefaultAsync();
+            var transactionsCount = await newDb.AccountTransactions.CountAsync(t => t.IdempotencyKey.Equals(idemptencyKey));
+            var outboxMessgesCount = await newDb.OutboxMessages.CountAsync(m => m.AccountTransaction.IdempotencyKey.Equals(idemptencyKey));
+
+
+            Assert.True(0 == outboxMessgesCount && 0 == transactionsCount && oldBalance == newBalnace && result.Status == Status.Failed);
+        }
+
+
+        public void Dispose()
+        {
+            _factory.Dispose();
         }
     }
 }
