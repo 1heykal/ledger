@@ -78,7 +78,7 @@ namespace Tests
             var successCount = results.Count(t => t.Status == Ledger.Domain.Status.Success);
             var failedCount = results.Count(t => t.Status == Ledger.Domain.Status.Failed);
             var insufficientFundsCount = results.Count(t => t.Status == Ledger.Domain.Status.Failed && t.Message == "Insufficient funds");
-            var errorCount = results.Count(t => t.Status == Ledger.Domain.Status.Failed && t.Message == "Error has occured");
+            var errorCount = results.Count(t => t.Status == Ledger.Domain.Status.Failed && t.Message == "An error has occurred.");
 
             var balance = await db.Accounts.Where(a => a.Id.Equals(accountId)).Select(a => a.Balance).FirstOrDefaultAsync();
 

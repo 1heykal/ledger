@@ -25,7 +25,7 @@ namespace Ledger.Domain
             {
                 try
                 {
-                    await DispatchPendingMesseagesAsync(stoppingToken);
+                    await DispatchPendingMessagesAsync(stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -33,14 +33,14 @@ namespace Ledger.Domain
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Otubox dispatch cycle failed; will retry.");
+                    _logger.LogError(ex, "Outbox dispatch cycle failed; will retry.");
                 }
 
                 await Task.Delay(_delayInterval, stoppingToken);
             }
         }
 
-        private async Task DispatchPendingMesseagesAsync(CancellationToken stoppingToken)
+        private async Task DispatchPendingMessagesAsync(CancellationToken stoppingToken)
         {
 
             using (var scope = _serviceScopeFactory.CreateScope())

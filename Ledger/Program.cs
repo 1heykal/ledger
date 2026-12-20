@@ -27,11 +27,33 @@ builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("Ra
 
 
 builder.Services.AddSingleton<IMessagePublisher, RabbitMqMessagePublisher>();
-builder.Services.AddScoped<IDepositService, PessimisticDepositService>();
-builder.Services.AddScoped<IWithdrawService, PessimisticWithdrawService>();
 
+var concurrencyStrategy = builder.Configuration["Concurrency:Strategy"] ?? "Pessimistic";
+
+if (string.Equals(concurrencyStrategy, "Optimistic", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IDepositService, OptimisticDepositService>();
+    builder.Services.AddScoped<IWithdrawService, OptimisticWithdrawService>();
+}
+else if (string.Equals(concurrencyStrategy, "Pessimistic", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IDepositService, PessimisticDepositService>();
+    builder.Services.AddScoped<IWithdrawService, PessimisticWithdrawService>();
+}
+else
+{
+    throw new InvalidOperationException(
+        $"Unknown concurrency strategy '{concurrencyStrategy}'. Use 'Optimistic' or 'Pessimistic'.");
+}
 
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    await dbContext.Database.MigrateAsync();
+}
+
 app.MapOpenApi();
 app.MapScalarApiReference();
 

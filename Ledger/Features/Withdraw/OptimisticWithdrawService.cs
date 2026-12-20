@@ -2,7 +2,6 @@
 using Ledger.Domain;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using System.Security.Principal;
 using System.Text.Json;
 
 namespace Ledger.Features.Withdraw
@@ -85,9 +84,9 @@ namespace Ledger.Features.Withdraw
                 else
                 {
                     transaction.Status = Domain.Status.Failed;
-                    result.Message = "InSufficient Funds";
+                    result.Message = "Insufficient funds";
                     outboxMessage.EventType = EventType.WithdrawalRejected;
-                    payload.Reason = "InSufficient Funds";
+                    payload.Reason = "Insufficient funds";
                 }
 
                 result.Status = transaction.Status;
@@ -109,28 +108,20 @@ namespace Ledger.Features.Withdraw
                 {
                     int attempt = retryCount + 1;
 
-                    if (attempt == MaxAttempts)
+                    if (attempt >= MaxAttempts)
                     {
-                        _logger.LogError("Withdrawal concurrency retries exhausted after {AttemptCount} attempts.", attempt);
-
-                        //_logger.LogError(ex, "Withdrawal concurrency retries exhausted after {AttemptCount} attempts.", attempt);
+                        _logger.LogError(ex, "Withdrawal concurrency retries exhausted after {AttemptCount} attempts.", attempt);
+                        break;
                     }
-                    else
-                    {
 
-                        //                        _logger.LogWarning(ex, "Withdrawal concurrency conflict on attempt {Attempt}/{MaxAttempts}; retrying.",
-                        //attempt,
-                        //MaxAttempts);
-
-                        _logger.LogWarning("Withdrawal concurrency conflict on attempt {Attempt}/{MaxAttempts}; retrying.",
-            attempt,
-            MaxAttempts);
-                    }
+                    _logger.LogWarning(ex, "Withdrawal concurrency conflict on attempt {Attempt}/{MaxAttempts}; retrying.",
+                        attempt,
+                        MaxAttempts);
 
                     _dbContext.ChangeTracker.Clear();
 
                     int maxDelay = Math.Min(DelayCap, BaseDelay * (int)Math.Pow(2, attempt - 1));
-                    int delay = Random.Shared.Next(0, 50);
+                    int delay = Random.Shared.Next(0, maxDelay + 1);
 
                     await Task.Delay(delay);
                     continue;
@@ -150,13 +141,13 @@ namespace Ledger.Features.Withdraw
                     _logger.LogError(ex, "Database update failed while processing a withdrawal.");
 
                     result.Status = Domain.Status.Failed;
-                    result.Message = "Error has occured";
+                    result.Message = "An error has occurred.";
                     return result;
                 }
 
                 if (transaction.Status is Domain.Status.Success)
                 {
-                    result.Message = $"An ammount of {request.Amount} have been withdrawn from your account, balance is {account.Balance} now.";
+                    result.Message = $"An amount of {request.Amount} has been withdrawn from your account; the balance is now {account.Balance}.";
                 }
 
                 return result;
@@ -168,7 +159,7 @@ namespace Ledger.Features.Withdraw
             {
                 IdempotencyKey = request.IdempotencyKey,
                 Status = Domain.Status.Failed,
-                Message = "Error has occured"
+                Message = "An error has occurred."
             };
 
         }

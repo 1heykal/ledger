@@ -1,6 +1,5 @@
 ﻿using Ledger.Data;
 using Ledger.Domain;
-using Ledger.Features.Withdraw;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using System.Text.Json;
@@ -98,28 +97,20 @@ namespace Ledger.Features.Deposit
                 {
                     int attempt = retryCount + 1;
 
-                    if (attempt == MaxAttempts)
+                    if (attempt >= MaxAttempts)
                     {
-                        _logger.LogError("Deposit concurrency retries exhausted after {AttemptCount} attempts.", attempt);
-
-                        //_logger.LogError(ex, "Deposit concurrency retries exhausted after {AttemptCount} attempts.", attempt);
+                        _logger.LogError(ex, "Deposit concurrency retries exhausted after {AttemptCount} attempts.", attempt);
+                        break;
                     }
-                    else
-                    {
 
-                        //                        _logger.LogWarning(ex, "Deposit concurrency conflict on attempt {Attempt}/{MaxAttempts}; retrying.",
-                        //attempt,
-                        //MaxAttempts);
-
-                        _logger.LogWarning("Deposit concurrency conflict on attempt {Attempt}/{MaxAttempts}; retrying.",
-            attempt,
-            MaxAttempts);
-                    }
+                    _logger.LogWarning(ex, "Deposit concurrency conflict on attempt {Attempt}/{MaxAttempts}; retrying.",
+                        attempt,
+                        MaxAttempts);
 
                     _dbContext.ChangeTracker.Clear();
 
                     int maxDelay = Math.Min(DelayCap, BaseDelay * (int)Math.Pow(2, attempt - 1));
-                    int delay = Random.Shared.Next(0, 50);
+                    int delay = Random.Shared.Next(0, maxDelay + 1);
 
                     await Task.Delay(delay);
                     continue;
@@ -137,29 +128,28 @@ namespace Ledger.Features.Deposit
                         }
 
                     }
-                    _logger.LogError(ex, "Database update failed while processing a Deposit.");
-
+                    _logger.LogError(ex, "Database update failed while processing a deposit.");
 
                     result.Status = Domain.Status.Failed;
-                    result.Message = "Error has occured";
+                    result.Message = "An error has occurred.";
                     return result;
                 }
 
                 if (transaction.Status is Domain.Status.Success)
                 {
-                    result.Message = $"An ammount of {request.Amount} have been deposited in your account, balance is {account.Balance} now.";
+                    result.Message = $"An amount of {request.Amount} has been deposited into your account; the balance is now {account.Balance}.";
                 }
 
                 result.Status = transaction.Status;
                 return result;
 
-            } while (++retryCount < 3);
+            } while (++retryCount < MaxAttempts);
 
             return new DepositResult
             {
                 IdempotencyKey = request.IdempotencyKey,
                 Status = Domain.Status.Failed,
-                Message = "Error has occured"
+                Message = "An error has occurred."
             };
 
 

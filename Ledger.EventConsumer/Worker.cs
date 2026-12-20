@@ -89,7 +89,7 @@ public class Worker(
                      payload.Reason);
 
             }
-            catch (OperationCanceledException ex) when (stoppingToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 throw;
             }

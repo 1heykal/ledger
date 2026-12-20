@@ -16,4 +16,11 @@ builder.Services.AddHostedService<Worker>();
 
 
 var host = builder.Build();
+
+using (var scope = host.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<LedgerEventConsumingDbContext>();
+    await dbContext.Database.MigrateAsync();
+}
+
 host.Run();
